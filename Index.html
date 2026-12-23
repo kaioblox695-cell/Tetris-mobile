@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>NEON BLOCKS</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: 'Courier New', monospace;
+        }
+
+        body {
+            background: #080812;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            overflow: hidden;
+            background-image: 
+                radial-gradient(circle at 20% 30%, rgba(255, 0, 255, 0.15) 0%, transparent 40%),
+                radial-gradient(circle at 80% 70%, rgba(0, 255, 255, 0.15) 0%, transparent 40%);
+        }
+
+        h1 {
+            font-size: 2.5rem;
+            color: #ff00ff;
+            text-shadow: 0 0 8px #ff00ff, 0 0 16px #ff00ff;
+            margin-bottom: 10px;
+            letter-spacing: 4px;
+        }
+
+        .container {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 16px;
+            justify-content: center;
+            align-items: center;
+        }
+
+        #board {
+            border: 3px solid #00ffff;
+            box-shadow: 0 0 12px #00ffff, inset 0 0 12px rgba(0, 255, 255, 0.2);
+            background: #000008;
+        }
+
+        .info-panel {
+            background: rgba(10, 10, 25, 0.85);
+            border: 2px solid #ff00ff;
+            box-shadow: 0 0 8px #ff00ff;
+            padding: 16px;
+            border-radius: 12px;
+            min-width: 160px;
+        }
+
+        .info-panel h3 {
+            color: #00ffff;
+            margin-bottom: 8px;
+        }
+
+        .controls {
+            margin-top: 16px;
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 10px;
+            max-width: 340px;
+        }
+
+        button {
+            padding: 14px;
+            font-size: 1.3rem;
+            border: none;
+            border-radius: 10px;
+            background: #121224;
+            color: white;
+            border: 2px solid #ff00ff;
+            box-shadow: 0 0 6px #ff00ff;
+            cursor: pointer;
+            transition: all 0.15s;
+        }
+
+        button:active {
+            transform: scale(0.92);
+            box-shadow: 0 0 14px #00ffff;
+            border-color: #00ffff;
+        }
+
+        @media (max-width: 600px) {
+            h1 { font-size: 1.8rem; }
+            canvas { width: 220px !important; height: 440px !important; }
+        }
+    </style>
+</head>
+<body>
+    <h1>NEON BLOCKS</h1>
+    <div class="container">
+        <canvas id="board" width="240" height="480"></canvas>
+        <div class="info-panel">
+            <h3>PONTOS</h3>
+            <p id="score">0</p>
+            <h3>NÍVEL</h3>
+            <p id="level">1</p>
+            <h3>RECORDE</h3>
+            <p id="highscore">0</p>
+            <h3>COMBO</h3>
+            <p id="combo">0</p>
+        </div>
+    </div>
+    <div class="controls">
+        <button onclick="moveLeft()">◀</button>
+        <button onclick="rotatePiece()">↻</button>
+        <button onclick="moveRight()">▶</button>
+        <button onclick="softDrop()">▼</button>
+        <button onclick="hardDrop()">⤓</button>
+        <button onclick="togglePause()">⏸</button>
+        <button onclick="restartGame()" style="grid-column: span 3;">🔄 REINICIAR</button>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('board');
+        const ctx = canvas.getContext('2d');
+        const COLS = 10;
+        const ROWS = 20;
+        const BLOCK = 24;
+
+        const COLORS = [
+            null,
+            '#ff0080',
+            '#00ffff',
+            '#ffff00',
+            '#ff8800',
+            '#8800ff',
+            '#00ff44',
+            '#ff4444'
+        ];
+
+        const SHAPES = [
+            [],
+            [[0,0,0,0],[1,1,1,1],[0,0,0,0],[0,0,0,0]],
+            [[2,0,0],[2,2,2],[0,0,0]],
+            [[0,0,3],[3,3,3],[0,0,0]],
+            [[4,4],[4,4]],
+            [[0,5,5],[5,5,0],[0,0,0]],
+            [[6,6,0],[0,6,6],[0,0,0]],
+            [[0,7,0],[7,7,7],[0,0,0]]
+        ];
+
+        let board = [];
+        let piece = null;
+        let pos = {x:0, y:0};
+        let score = 0;
+        let level = 1;
+        let combo = 0;
+        let dropCounter = 0;
+        let dropInterval = 1000;
+        let lastTime = 0;
+        let paused = false;
+        let gameOver = false;
+        let highScore = localStorage.getItem('neonblocks') || 0;
+        document.getElementById('highscore').innerText = highScore;
+
+        function createBoard() {
+            board = Array.from({length:ROWS}, ()=>Array(COLS).fill(0));
+        }
+
+        function randomPiece() {
+            const n = Math.floor(Math.random() * 7) + 1;
+            piece = SHAPES[n];
+            pos.x = Math.floor(COLS / 2) - Math.floor(piece[0].length / 2);
+            pos.y = 0;
+            if(collision()) {
+                endGame();
+            }
+        }
+
+        function collision() {
+            for(let y=0; y<piece.length; y++) {
+                for(let x=0; x<piece[y].length; x++) {
+                    if(piece[y][x] !== 0) {
+                        let nx = pos.x + x;
+                        let ny = pos.y + y;
+                        if(nx < 0 || nx >= COLS || ny >= ROWS) return true;
+                        if(ny >= 0 && board[ny][nx]) return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        function merge() {
+            for(let y=0; y<piece.length; y++) {
+                for(let x=0; x<piece[y].length; x++) {
+                    if(piece[y][x] !== 0) {
+                        let ny = pos.y + y;
+                        if(ny < 0) {
+                            endGame();
+                            return;
+                        }
+                        board[ny][pos.x + x] = piece[y][x];
+                    }
+                }
+            }
+            clearLines();
+            randomPiece();
+        }
+
+        function clearLines() {
+            let lines = 0;
+            for(let y = ROWS - 1; y >= 0; y--) {
+                if(board[y].every(b => b !== 0)) {
+                    board.splice(y, 1);
+                    board.unshift(Array(COLS).fill(0));
+                    lines++;
+                    y++;
+                }
+            }
+            if(lines > 0) {
+                combo++;
+                const pts = [0, 100, 300, 500, 800];
+                score += pts[lines] * combo;
+                level = Math.floor(score / 800) + 1;
+                dropInterval = Math.max(100, 1000 - (level - 1) * 80);
+            } else {
+                combo = 0;
+            }
+            updateUI();
+        }
+
+        function rotate() {
+            const rotated = piece[0].map((_,i) => piece.map(row => row[i]).reverse());
+            const old = piece;
+            piece = rotated;
+            if(collision()) piece = old;
+        }
+
+        function moveLeft() { pos.x--; if(collision()) pos.x++; }
+        function moveRight() { pos.x++; if(collision()) pos.x--; }
+        function softDrop() { pos.y++; if(collision()) { pos.y--; merge(); } }
+        function hardDrop() { while(!collision()) pos.y++; pos.y--; merge(); }
+        function rotatePiece() { rotate(); }
+        function togglePause() { paused = !paused; }
+
+        function endGame() {
+            gameOver = true;
+            if(score > highScore) {
+                highScore = score;
+                localStorage.setItem('neonblocks', highScore);
+                document.getElementById('highscore').innerText = highScore;
+            }
+        }
+
+        function restartGame() {
+            createBoard();
+            randomPiece();
+            score = 0;
+            level = 1;
+            combo = 0;
+            dropInterval = 1000;
+            gameOver = false;
+            paused = false;
+            updateUI();
+        }
+
+        function updateUI() {
+            document.getElementById('score').innerText = score;
+            document.getElementById('level').innerText = level;
+            document.getElementById('combo').innerText = combo;
+        }
+
+        function draw() {
+            ctx.fillStyle = '#000008';
+            ctx.fillRect(0,0,canvas.width,canvas.height);
+
+            for(let y=0; y<ROWS; y++) {
+                for(let x=0; x<COLS; x++) {
+                    drawBlock(x, y, board[y][x]);
+                }
+            }
+
+            for(let y=0; y<piece.length; y++) {
+                for(let x=0; x<piece[y].length; x++) {
+                    if(piece[y][x]) drawBlock(pos.x + x, pos.y + y, piece[y][x]);
+                }
+            }
+
+            if(gameOver) {
+                ctx.fillStyle = 'rgba(0,0,0,0.75)';
+                ctx.fillRect(0,0,canvas.width,canvas.height);
+                ctx.fillStyle = '#ff00ff';
+                ctx.font = '22px Courier New';
+                ctx.textAlign = 'center';
+                ctx.fillText('FIM DE JOGO', canvas.width / 2, canvas.height / 2);
+            }
+        }
+
+        function drawBlock(x, y, colorIndex) {
+            if(!colorIndex) return;
+            const c = COLORS[colorIndex];
+            ctx.fillStyle = c;
+            ctx.shadowColor = c;
+            ctx.shadowBlur = 10;
+            ctx.fillRect(x * BLOCK + 1, y * BLOCK + 1, BLOCK - 2, BLOCK - 2);
+            ctx.shadowBlur = 0;
+        }
+
+        function update(time = 0) {
+            const dt = time - lastTime;
+            lastTime = time;
+            if(!paused && !gameOver) {
+                dropCounter += dt;
+                if(dropCounter > dropInterval) {
+                    softDrop();
+                    dropCounter = 0;
+                }
+            }
+            draw();
+            requestAnimationFrame(update);
+        }
+
+        document.addEventListener('keydown', e => {
+            if(e.key === 'ArrowLeft') moveLeft();
+            if(e.key === 'ArrowRight') moveRight();
+            if(e.key === 'ArrowDown') softDrop();
+            if(e.key === 'ArrowUp') rotatePiece();
+            if(e.key === ' ') hardDrop();
+        });
+
+        createBoard();
+        randomPiece();
+        updateUI();
+        update();
+    </script>
+</body>
+</html>
